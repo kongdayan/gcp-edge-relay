@@ -1,0 +1,7 @@
+# Dedicated table definition; replace this table through a validated nft transaction.
+table inet hy2hop {
+ chain prerouting {
+  type nat hook prerouting priority dstnat - 5; policy accept;
+  udp dport { 12443, 13443, 30000-40000 } counter redirect to :11443
+ }
+}

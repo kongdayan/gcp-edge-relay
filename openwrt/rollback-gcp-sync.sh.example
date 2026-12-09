@@ -1,0 +1,31 @@
+#!/bin/sh
+set -eu
+umask 077
+if [ -x /etc/sing-box/gcp-edge-sync.sh ]; then
+    /etc/sing-box/gcp-edge-sync.sh deactivate && exit 0
+fi
+exec 9>/var/lock/gcp-edge-sync.lock
+flock -x 9
+BASE=__BASELINE_DIR__
+TMP=$(mktemp -d /etc/sing-box/.gcp-rollback.XXXXXX)
+trap 'rm -rf "$TMP"' EXIT
+cp -p "$BASE/config.json" "$TMP/config.json"
+cp -p "$BASE/tproxy.nft" "$TMP/tproxy.nft"
+{ echo 'destroy table inet sb_tproxy'; cat "$TMP/tproxy.nft"; } >"$TMP/apply.nft"
+sing-box check -c "$TMP/config.json" >/dev/null 2>&1
+nft -c -f "$TMP/apply.nft" >/dev/null 2>&1
+mv -f "$TMP/config.json" /etc/sing-box/config.json
+mv -f "$TMP/tproxy.nft" /etc/sing-box/tproxy.nft
+nft -f "$TMP/apply.nft" >/dev/null 2>&1
+/etc/init.d/sing-box restart >/dev/null 2>&1
+ucode -e 'import {readfile,writefile} from "fs"; let c=json(readfile(ARGV[0])); let s=c.experimental.clash_api.secret; writefile(ARGV[1],"header = "+sprintf("%J", "Authorization: Bearer "+s)+"\n");' "$BASE/config.json" "$TMP/curl.conf"
+n=0
+while [ "$n" -lt 25 ]; do
+    if curl -fsS -K "$TMP/curl.conf" --noproxy '*' --max-time 2 -X PUT -H 'Content-Type: application/json' -d '{"name":"hy2-obfs"}' http://127.0.0.1:9090/proxies/proxy >/dev/null 2>&1; then
+        echo '{"ok":true,"mode":"akamai","selected":"hy2-obfs"}'
+        exit 0
+    fi
+    n=$((n+1)); sleep 1
+done
+echo '{"ok":false,"error":"baseline restored; selector verification failed"}'
+exit 1

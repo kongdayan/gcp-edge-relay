@@ -1,0 +1,8 @@
+#!/usr/sbin/nft -f
+destroy table inet hysteria_hop
+table inet hysteria_hop {
+ chain prerouting {
+  type nat hook prerouting priority dstnat; policy accept;
+  udp dport 30000-40000 counter redirect to :11443
+ }
+}

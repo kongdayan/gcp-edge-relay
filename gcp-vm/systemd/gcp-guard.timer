@@ -1,0 +1,8 @@
+[Unit]
+Description=Five-minute monthly traffic and idle check
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=5min
+AccuracySec=1s
+[Install]
+WantedBy=timers.target

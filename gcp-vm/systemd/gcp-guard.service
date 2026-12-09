@@ -1,0 +1,7 @@
+[Unit]
+Description=GCP relay monthly traffic and idle shutdown guard
+After=network-online.target vnstat.service nftables.service
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/gcp-guard
+UMask=0077

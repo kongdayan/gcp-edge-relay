@@ -1,0 +1,40 @@
+#!/usr/bin/python3 -IB
+"""Read-only files/SQLite queries. No state changes or subprocesses."""
+import datetime,json,pathlib,sqlite3,sys,time
+
+def collect():
+    if len(sys.argv)!=1:raise ValueError()
+    now=datetime.datetime.now(datetime.timezone.utc)
+    month=now.strftime('%Y-%m')
+    uptime=float(pathlib.Path('/proc/uptime').read_text().split()[0])
+    boot_id=pathlib.Path('/proc/sys/kernel/random/boot_id').read_text().strip()
+    boot_at=now.timestamp()-uptime
+    con=sqlite3.connect('file:/var/lib/vnstat/vnstat.db?mode=ro',uri=True,timeout=3)
+    try:
+        con.execute('PRAGMA query_only=ON');con.execute('BEGIN')
+        row=con.execute('SELECT id,updated,rxcounter,txcounter FROM interface WHERE name=?',('ens4',)).fetchone()
+        if row is None:raise ValueError()
+        totals=con.execute('SELECT COALESCE(SUM(tx),0),COALESCE(SUM(rx),0) FROM month WHERE interface=? AND substr(date,1,7)=?',(row[0],month)).fetchone()
+    finally:con.close()
+    iface=pathlib.Path('/sys/class/net/ens4/statistics')
+    tx=int((iface/'tx_bytes').read_text());rx=int((iface/'rx_bytes').read_text())
+    saved_at=datetime.datetime.fromisoformat(row[1]).replace(tzinfo=datetime.timezone.utc).timestamp()
+    previous_boot=saved_at<boot_at-1
+    # vnstat's saved monthly totals and saved kernel cursors share one DB snapshot.
+    # Add only kernel bytes since that snapshot, including a newly started boot.
+    tx_delta=tx if previous_boot or tx<row[3] else tx-row[3]
+    rx_delta=rx if previous_boot or rx<row[2] else rx-row[2]
+    month_tx=totals[0]+tx_delta;month_rx=totals[1]+rx_delta
+    guard=json.loads(pathlib.Path('/var/lib/gcp-guard/state.json').read_text())
+    if guard.get('month')==month:
+        guard_tx=int(guard['tx'])+(max(0,tx-int(guard['counter'])) if guard.get('boot')==boot_id else tx)
+        month_tx=max(month_tx,guard_tx)
+    return {'ok':True,'month':month,'month_tx_bytes':month_tx,'month_rx_bytes':month_rx,
+            'boot_tx_bytes':tx,'boot_rx_bytes':rx,'uptime_sec':uptime,'boot_id':boot_id,
+            'collected_at':now.isoformat(),'source':'vnstat_sqlite+live_kernel+guard'}
+
+try:
+    result=collect()
+except Exception:
+    print('{"ok":false,"error":"stats_unavailable"}');sys.exit(1)
+print(json.dumps(result,separators=(',',':')))

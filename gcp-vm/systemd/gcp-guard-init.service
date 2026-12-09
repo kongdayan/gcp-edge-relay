@@ -1,0 +1,11 @@
+[Unit]
+Description=Initialize monthly egress quota
+After=nftables.service vnstat.service network-online.target
+Wants=network-online.target
+Before=hysteria-server.service sing-box.service
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/gcp-guard
+RemainAfterExit=yes
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,14 @@
+#!/bin/sh
+umask 077
+while [ -f /tmp/gcp-sync-deploy.deadline ]; do
+    read -r up rest </proc/uptime
+    now=${up%%.*}
+    deadline=$(cat /tmp/gcp-sync-deploy.deadline)
+    if [ "$now" -ge "$deadline" ]; then
+        rm -f /tmp/gcp-sync-deploy.deadline
+        logger -t gcp-sync-guard '180-second deployment lease expired; restoring original Akamai baseline'
+        /etc/sing-box/rollback-gcp-sync-20261209.sh
+        exit $?
+    fi
+    sleep 2
+done

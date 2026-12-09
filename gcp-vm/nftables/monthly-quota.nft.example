@@ -1,0 +1,7 @@
+table inet gcp_limit {
+ quota tx_limit { over 193273528320 bytes; }
+ chain output {
+  type filter hook output priority 10; policy accept;
+  oifname "ens4" quota name "tx_limit" counter drop;
+ }
+}

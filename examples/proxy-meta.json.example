@@ -1,0 +1,22 @@
+{
+  "project": "<PROJECT_ID>",
+  "instance": "<INSTANCE_NAME>",
+  "zone": "asia-east1-b",
+  "hysteria2": {
+    "password": "<HY2_PASSWORD>",
+    "obfs_password": "<SALAMANDER_PASSWORD>",
+    "sni": "<CERTIFICATE_NAME>",
+    "port": 11443,
+    "ports": "30000-40000",
+    "pinSHA256": "<CERTIFICATE_FINGERPRINT>",
+    "certificate_pem": "<PUBLIC_CERTIFICATE_PEM>"
+  },
+  "vless": {
+    "uuid": "<VLESS_UUID>",
+    "public_key": "<REALITY_PUBLIC_KEY>",
+    "short_id": "<REALITY_SHORT_ID>",
+    "server_name": "www.microsoft.com",
+    "port": 443,
+    "flow": "xtls-rprx-vision"
+  }
+}

@@ -1,0 +1,39 @@
+{
+  "date": "2026-12-09",
+  "source": "Shanghai China Mobile / OpenWrt",
+  "method": "15 ICMP samples; one TCP connection; 20 MiB or 6-second download; direct, not proxy throughput",
+  "targets": [
+    {
+      "label": "台湾 edge-tw / asia-east1-b",
+      "rtt_avg_ms": 46.114,
+      "loss_pct": 0.0,
+      "download_mbps": 47.351,
+      "download_bytes": 20971520,
+      "download_seconds": 3.543245
+    },
+    {
+      "label": "新加坡 probe-sg / asia-southeast1-b",
+      "rtt_avg_ms": 71.659,
+      "loss_pct": 0.0,
+      "download_mbps": 11.228,
+      "download_bytes": 8421248,
+      "download_seconds": 6.000438
+    },
+    {
+      "label": "洛杉矶 probe-usw2 / us-west2-b",
+      "rtt_avg_ms": 189.637,
+      "loss_pct": 0.0,
+      "download_mbps": 0.721,
+      "download_bytes": 540672,
+      "download_seconds": 6.000501
+    },
+    {
+      "label": "Fremont akamai（现有）",
+      "rtt_avg_ms": 181.815,
+      "loss_pct": 0.0,
+      "download_mbps": 8.179,
+      "download_bytes": 6134688,
+      "download_seconds": 6.000238
+    }
+  ]
+}

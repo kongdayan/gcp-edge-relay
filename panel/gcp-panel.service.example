@@ -1,0 +1,33 @@
+[Unit]
+Description=Tailscale GCP relay power panel
+After=network-online.target tailscaled.service
+Wants=network-online.target tailscaled.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /opt/gcp-panel/server.py
+WorkingDirectory=/opt/gcp-panel
+Restart=always
+RestartSec=5
+UMask=0077
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
+ReadOnlyPaths=/etc/gcp-ctrl
+StateDirectory=gcp-panel
+StateDirectoryMode=0700
+ReadWritePaths=/var/lib/gcp-panel
+MemoryMax=192M
+TasksMax=48
+
+[Install]
+WantedBy=multi-user.target
