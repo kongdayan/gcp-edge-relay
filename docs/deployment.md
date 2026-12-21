@@ -92,7 +92,7 @@ echo $(( ${up%%.*} + 180 )) >/tmp/gcp-sync-deploy.deadline
 
 ## 5. 面板一键安装
 
-面板先安装 Python3、sqlite3 标准库、google-auth、requests；准备上述 6 个受保护文件及元数据，确认 SSH 通道实际可用。
+面板先安装 Python3、sqlite3 标准库、google-auth、requests；准备上述 6 个受保护文件及元数据，确认 SSH 通道实际可用。面板主机需单独准备 root 专用的 /etc/bark.conf（600），以单行赋值设置 BARK_SERVER（HTTPS 地址）、BARK_KEY 和可选的 BARK_GROUP。不要把配置写入仓库或部署包。
 
 ```sh
 bash scripts/deploy.sh --dry-run panel build/private '<PANEL_SSH_ALIAS>'
@@ -103,7 +103,7 @@ bash scripts/deploy.sh --apply panel build/private '<PANEL_SSH_ALIAS>'
 
 ## 6. 完整验收与解除部署守护
 
-从网页/API Start，等待 VM、代理、OpenWrt 都完成；检查 2080 出口与 VM IP 一致、gstatic 204、nft 跳跃命中。产生约 256 KiB 流量，等待后台统计，检查 DB/API 非零会话、IP、月累计；重启面板确认计数不重复。Stop 必须先采样关闭会话、恢复 Akamai，最后 VM TERMINATED；再次验证原出口和离线统计。
+从网页/API Start，等待 VM、代理、OpenWrt 都完成；检查 2080 出口与 VM IP 一致、gstatic 204、nft 跳跃命中。产生约 256 KiB 流量，等待后台统计，检查 DB/API 非零会话、IP、月累计；重启面板确认计数不重复。Stop 必须先采样、恢复 Akamai，等 VM TERMINATED 后关闭会话；再次验证原出口和离线统计。
 
 还应测试受限 SSH 拒绝任意命令、预检失败不改线上；用非面板停止验证 watchdog 回退。全部通过后才在路由器解除租约：删除 `/tmp/gcp-sync-deploy.deadline`，核对守护 PID 的命令后停止守护，保留手动回滚脚本。不要在本步骤之前解除保护。
 

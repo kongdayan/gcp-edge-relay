@@ -35,6 +35,27 @@ gcloud compute disks list --project='<PROJECT_ID>'
 5. 统计停更：查看采集错误/最后成功时点；确认 VM 正在运行；只读 stats 返回 JSON；vnstat 数据库与 guard 存在；服务有 StateDirectory 写权限；SQLite integrity/WAL；不清空库“修复”计数。
 6. 非面板关机：等待一个巡检周期与回退操作；检查未关闭会话是否标 watchdog_detected。不能承诺 TCP/QUIC 旧连接保持。
 
+## 面板自动关机
+
+- 面板从 Compute 的 lastStartTimestamp 计算 4 小时期限。续期按钮每次将原期限推迟 1 小时。请求带原期限，重复请求、过期或已停机时拒绝续期。启动和续期都不会清空同一次开机的流量窗口。
+- 每次巡检从同一次 guest 启动的累计 RX + TX 计算差值。选择最接近且至少相隔 1800 秒的旧样本，最多相隔 1920 秒。低于 50,000,000 字节就提前关机。采样缺失时跳过空闲判断，到期判断不依赖 SSH 采样。
+- 到期前 10 分钟内首次巡检发送 Bark，失败后约每分钟重试。续期后按新期限重新提醒。空闲提前关机不等到期提醒。设备显示取决于推送服务和手机设置。
+- 面板将期限、已发提醒和最近样本原子写入 /var/lib/gcp-panel/protection.json（600）。读取 /api/status 的 protection 即可检查当前期限与参数。journalctl -u gcp-panel 中 auto_idle 和 auto_deadline 区分两种触发原因，统计表均归为 panel_stop。
+- 自动关机沿用手动关机的路由验证。回退失败时阻止关机并告警，后续巡检重新判断。面板、Compute API 和路由器需要在线，巡检与安全回退会有延时。VM 上原有 2 MB 空闲关机与月 TX 180 GiB 熔断继续独立工作。
+
+### 如何核对保护状态
+
+在面板上查看北京时间显示的到期时间、剩余时间、最近收发流量和提醒状态。空闲提前关机不触发到期预告。切回原始出口后，仍需确认 VM 的状态已经变成 `TERMINATED`。
+
+| 接口 | 用途 |
+| --- | --- |
+| `GET /api/status` | 查看主机与 `protection`。离线时 `until` 为空，策略参数仍可见 |
+| `GET /api/stats` | 查看本地流量、会话和最近一次成功采样 |
+| `GET /api/router` | 查看路由巡检结果、操作阶段与错误 |
+| `POST /api/action` | 支持 `start`、`stop`、`fallback` 和 `renew`。续期需带当前 `until`，并通过原有的来源和 CSRF 校验 |
+
+若续期返回 HTTP 409，先刷新状态并确认最新期限，避免重复加时。若出现 `auto_stop_failed`，检查路由与云端状态。面板会限频发送故障提醒，间隔至少 15 分钟。Bark 提醒发送失败不会推迟到期关机。
+
 ## 一键回退
 
 ```sh
@@ -44,6 +65,6 @@ ssh '<OPENWRT_ADMIN_SSH_ALIAS>' /etc/sing-box/rollback-gcp-sync-20261209.sh
 gcloud compute instances stop '<INSTANCE_NAME>' --zone='<ZONE>' --project='<PROJECT_ID>'
 ```
 
-面板回退：恢复主机上的升级前 server.py/index.html/unit，保留 SQLite 与受保护凭证，daemon-reload + restart。新 VM 安装器会生成新认证材料，禁止当作日常修复脚本使用。
+面板回退时恢复同一版本的 `server.py`、`index.html`、`stats_store.py` 和该版本依赖的 `protection.py`。保留 SQLite、运行期限文件和受保护凭证。若服务单元也有变化，恢复后执行 daemon-reload，再重启服务。新 VM 安装器会生成新认证材料，禁止当作日常修复脚本使用。
 
 Akamai P0 回退仅在已核实本机备份存在且获准时执行 `/root/backups/p0-opt-20261209/rollback.sh`。它不等同于 holiday 证书恢复；证书应在主机本地检查有效期与私钥匹配，不复制到笔记/仓库。

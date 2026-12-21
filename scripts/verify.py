@@ -11,7 +11,7 @@ with tempfile.TemporaryDirectory() as tmp:
     js=re.search(r'<script>(.*?)</script>',(ROOT/'panel/index.html').read_text(),re.S).group(1)
     if not shutil.which('node'):raise RuntimeError('node is required for JavaScript syntax verification')
     subprocess.run(['node','--check','-'],input=js,text=True,check=True)
-for test in ['test_stats_store.py','test_render.py']:
+for test in ['test_stats_store.py','test_render.py','test_protection.py']:
     subprocess.run([sys.executable,str(ROOT/'tests'/test)],check=True,cwd=ROOT)
 subprocess.run([sys.executable,str(ROOT/'scripts/check_secrets.py')],check=True,cwd=ROOT)
 print('PASS: Python / shell / JavaScript syntax, durable counters, rendering and sensitive-content checks')

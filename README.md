@@ -2,15 +2,16 @@
 
 可复用的按需 GCP 台湾代理、Tailscale 私有控制面板、OpenWrt 自动切换与本地 SQLite 流量统计。
 
-个人私有仓库：https://github.com/kongdayan/gcp-edge-relay 。源文件全部脱敏；部署身份使用 `__TOKEN__` 渲染，凭证仅存在目标主机的受保护文件中。
+[源码仓库](https://github.com/kongdayan/gcp-edge-relay) 提供脱敏模板。部署时在受保护的目录中替换占位符，凭证只保存在目标主机。
 
 ## 行为
 
 - Start：启动 VM → 等待 RUNNING 与 TCP 443 → 记录统计会话 → OpenWrt 切到 Hysteria2 → 验证出口和 204。
-- Stop：最终采样并关闭会话 → OpenWrt 恢复原始 Akamai 并验证出口 → 停止 VM。
+- Stop：最终采样 → OpenWrt 恢复原始 Akamai 并验证出口 → 停止 VM → 确认停机后关闭会话。
 - Watchdog：约每 30 秒采样；发现非面板停机则关闭会话并回退；动态 IP 改变则更新端点或安全回退。
+- 面板自动关机：开机 4 小时到期，提前 10 分钟通过 Bark 提醒，每次手动续期增加 1 小时。滚动 30 分钟 RX + TX 小于 50 MB 时提前关机。详见 [保护规则](docs/operations.md#面板自动关机)。
 - Statistics：WAL + 线程锁的本地 SQLite；关机后 `/api/stats` 直接返回历史。网页不返回代理认证凭证。
-- Safety：STANDARD、临时 IPv4、10GB pd-standard、180 GiB TX 内核配额与关机、30 分钟空闲关机、独立最小权限控制 SA、两条独立强制命令 SSH 通道。
+- VM 独立保护：每月出站 180 GiB 内核配额与关机，30 分钟收发低于 2 MB 时自动关机。面板不可用时，VM 仍能执行这两项检查。
 
 ## 目录
 

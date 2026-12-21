@@ -10,11 +10,11 @@ case "$kind" in
   command -v python3 >/dev/null
   python3 -c 'import sqlite3,google.auth,requests'
   install -d -m 700 /etc/gcp-ctrl/panel-update-backup /var/lib/gcp-panel
-  for name in server.py index.html stats_store.py; do test ! -f "/opt/gcp-panel/$name" || cp -p "/opt/gcp-panel/$name" /etc/gcp-ctrl/panel-update-backup/; done
+  for name in server.py index.html stats_store.py protection.py; do test ! -f "/opt/gcp-panel/$name" || cp -p "/opt/gcp-panel/$name" /etc/gcp-ctrl/panel-update-backup/; done
   install -d -m 755 /opt/gcp-panel
-  install -m 644 "$stage/server.py" "$stage/index.html" "$stage/stats_store.py" /opt/gcp-panel/
+  install -m 644 "$stage/server.py" "$stage/index.html" "$stage/stats_store.py" "$stage/protection.py" /opt/gcp-panel/
   install -m 644 "$stage/gcp-panel.service.example" /etc/systemd/system/gcp-panel.service
-  python3 -m py_compile /opt/gcp-panel/server.py /opt/gcp-panel/stats_store.py
+  python3 -m py_compile /opt/gcp-panel/server.py /opt/gcp-panel/stats_store.py /opt/gcp-panel/protection.py
   systemctl daemon-reload;systemctl enable --now gcp-panel;systemctl restart gcp-panel
   ;;
  openwrt)
