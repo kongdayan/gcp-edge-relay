@@ -8,6 +8,7 @@ from urllib.error import HTTPError
 from google.oauth2 import service_account
 from google.auth.transport.requests import Request as AuthRequest
 from stats_store import StatsStore
+from protection import Protection, bark, start_time
 
 BIND = '__PANEL_TAILSCALE_IP__'
 PORT = 8899
@@ -25,6 +26,7 @@ STATE_LOCK = threading.Lock()
 FALLBACK_REQUESTED = threading.Event()
 FALLBACK_QUEUED = False
 STATS = StatsStore()
+POLICY = Protection()
 COLLECTOR = {'last_sample_at':None,'error':None,'last_final_sample_ok':None}
 ROUTER = {'ok':False,'mode':'unknown','gcp_mode':False,'selected':None,'gcp_ip':None,'checked_at':None}
 JOB = {'id':None,'action':None,'phase':'idle','message':'等待路由器状态','busy':False,'error':None,'timeline':[]}
@@ -50,7 +52,7 @@ def refresh_stats(vm, final=False):
         with STATE_LOCK:
             COLLECTOR.update(last_sample_at=sample['collected_at'],error=None)
             if final:COLLECTOR['last_final_sample_ok']=True
-        return True
+        return sample
     except Exception:
         with STATE_LOCK:
             COLLECTOR['error']='采样暂时失败，流量保留为最后一次成功计数'
@@ -140,6 +142,39 @@ def restore_router():
         raise RuntimeError('原始 Akamai 出口未确认，已阻止关机')
     return data
 
+def stop_safely(expected_start=None):
+    phase('collecting_stats','正在保存最终流量统计')
+    vm=vm_state()
+    if expected_start is not None and (vm['status']!='RUNNING' or start_time(vm)!=expected_start):
+        raise RuntimeError('主机状态已改变')
+    if vm['status']=='RUNNING':refresh_stats(vm,final=True)
+    restore_router()
+    phase('akamai_verified','已确认原始 Akamai 出口')
+    vm=vm_state()
+    if expected_start is not None and start_time(vm)!=expected_start:
+        raise RuntimeError('主机已重新启动')
+    if vm['status'] not in ('TERMINATED','STOPPING'):
+        phase('stopping','家庭出口已回到 Akamai，正在关闭 GCP 主机')
+        request_power('stop')
+    if vm['status']!='TERMINATED':wait_state('TERMINATED')
+    close_stats('panel_stop')
+    phase('stopped','GCP 已关闭，家庭出口使用原始 Akamai')
+
+
+def renew_lease(expected):
+    if type(expected) is not int or not ACTION_LOCK.acquire(timeout=12):
+        return False
+    try:
+        if not POLICY.renew(vm_state(), expected):
+            return False
+        with STATE_LOCK:
+            JOB.update(action='renew',busy=False,error=None,timeline=[])
+        phase('renewed','已续期 1 小时，空闲保护仍然生效')
+        return True
+    finally:
+        ACTION_LOCK.release()
+
+
 def run_action(action):
     try:
         if action=='start':
@@ -159,19 +194,7 @@ def run_action(action):
             if FALLBACK_REQUESTED.is_set():raise InterruptedError()
             phase('ready','已切换至台湾 edge-tw，出口自检通过')
         elif action=='stop':
-            phase('collecting_stats','正在保存最终流量统计')
-            vm=vm_state()
-            if vm['status']=='RUNNING':refresh_stats(vm,final=True)
-            close_stats('panel_stop')
-            restore_router()
-            # This event is recorded before any Compute stop request.
-            phase('akamai_verified','已确认原始 Akamai 出口')
-            vm=vm_state()
-            if vm['status'] not in ('TERMINATED','STOPPING'):
-                phase('stopping','家庭出口已回到 Akamai，正在关闭 GCP 主机')
-                request_power('stop')
-            if vm['status']!='TERMINATED':wait_state('TERMINATED')
-            phase('stopped','GCP 已关闭，家庭出口使用原始 Akamai')
+            stop_safely()
         else:
             restore_router()
             phase('akamai','已手动切回原始 Akamai；主机电源状态不变')
@@ -226,16 +249,37 @@ def queued_fallback():
         JOB.update(id=str(time.time_ns()),action='fallback',phase='queued',message='正在执行应急回退',busy=True,error=None,timeline=[])
     run_action('fallback')
 
+def enforce(vm, sample):
+    reason=POLICY.tick(vm,sample)
+    if not reason:
+        return False
+    label='运行时间到期' if reason=='deadline' else '近 30 分钟流量低于 50 MB'
+    with STATE_LOCK:
+        JOB.update(action='auto_'+reason,busy=True,error=None,timeline=[])
+    phase('auto_'+reason,label+'，正在安全关机')
+    try:
+        stop_safely(start_time(vm))
+        phase('stopped',label+'，已切回 Akamai 并关闭 GCP')
+    except Exception:
+        phase('error','自动关机未确认，正在重试，请检查路由及主机','auto_stop_failed')
+        if time.monotonic() >= getattr(enforce,'next_alert',0):
+            enforce.next_alert=time.monotonic()+900
+            bark('GCP 自动关机未确认','请检查 Akamai 回退及主机状态。面板会继续巡检。')
+    return True
+
+
 def watchdog():
     while True:
         if ACTION_LOCK.acquire(blocking=False):
             try:
                 vm=vm_state()
-                if vm['status']=='RUNNING':refresh_stats(vm)
+                handled=False
+                if vm['status']=='RUNNING':
+                    handled=enforce(vm,refresh_stats(vm))
                 elif vm['status'] in ('STOPPING','TERMINATED','SUSPENDED','SUSPENDING'):
                     close_stats('watchdog_detected',vm.get('lastStopTimestamp'))
-                router=router_call('status')
-                if router['gcp_mode']:
+                router=None if handled else router_call('status')
+                if router and router['gcp_mode']:
                     if vm['status'] in ('STOPPING','TERMINATED','SUSPENDED','SUSPENDING'):
                         with STATE_LOCK:JOB.update(action='watchdog',busy=True,error=None,timeline=[])
                         phase('watchdog_fallback','检测到 GCP 已停止，正在自动回退')
@@ -284,7 +328,7 @@ def status():
     return {'name':vm['name'],'zone':META['zone'],'region':META['zone'][:-2],
             'machine_type':vm['machineType'].split('/')[-1], 'network_tier':access.get('networkTier','UNKNOWN'),
             'status':vm['status'],'ip':ip,'links':{},
-            'csrf':CSRF,'operation':operation,'router':route,'job':job,'checked_at':stamp()}
+            'csrf':CSRF,'operation':operation,'protection':POLICY.status(vm),'router':route,'job':job,'checked_at':stamp()}
 
 class Handler(BaseHTTPRequestHandler):
     server_version = 'GCPPanel'
@@ -329,7 +373,12 @@ class Handler(BaseHTTPRequestHandler):
             length = int(self.headers.get('Content-Length','0'))
             if not 0 < length <= 256 or self.headers.get('Content-Type') != 'application/json':
                 return self.send(400,{'error':'Invalid request'})
-            action = json.loads(self.rfile.read(length)).get('action')
+            payload = json.loads(self.rfile.read(length))
+            action = payload.get('action')
+            if action == 'renew':
+                if not renew_lease(payload.get('until')):
+                    return self.send(409,{'error':'续期失败，主机忙碌、已到期或时间已更新，请刷新'})
+                return self.send(200,{'accepted':True,'action':action})
             if action not in ('start','stop','fallback'):
                 return self.send(400,{'error':'Unknown action'})
             if not begin_job(action):
